@@ -6,6 +6,8 @@
 // it launches an Orca agent for one work item ("一键派单").
 import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import type {
   TapdComment,
   TapdDetailResult,
@@ -488,6 +490,26 @@ const defaultDispatchExec: DispatchExec = (file, args) =>
 
 let dispatchExec: DispatchExec = defaultDispatchExec
 
+export function resolveOrcaCli(
+  platform = process.platform,
+  execPath = process.execPath,
+  env = process.env
+): string {
+  if (env['ORCA_CLI_COMMAND']) return env['ORCA_CLI_COMMAND']
+  if (platform === 'win32') {
+    // The desktop executable and the bundled CLI share a name on Windows.
+    const bundled = join(dirname(execPath), 'resources', 'bin', 'orca.exe')
+    if (existsSync(bundled)) return bundled
+
+    const localAppData = env['LOCALAPPDATA']
+    if (localAppData) {
+      const installed = join(localAppData, 'Programs', 'orca', 'resources', 'bin', 'orca.exe')
+      if (existsSync(installed)) return installed
+    }
+  }
+  return 'orca'
+}
+
 /** Test hook: replaces the CLI runner; call with no argument to restore the real execFile. */
 export function setDispatchExec(runner?: DispatchExec): void {
   dispatchExec = runner ?? defaultDispatchExec
@@ -701,7 +723,7 @@ async function dispatchItem(
     '--json'
   ]
   if (model) args.push('--model', model)
-  const file = process.env['ORCA_CLI_COMMAND'] || 'orca'
+  const file = resolveOrcaCli()
 
   let stdout = ''
   let stderr = ''

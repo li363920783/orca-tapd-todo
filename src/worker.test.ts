@@ -1,9 +1,32 @@
 // Runs src/worker.ts's activate(orca) with the orca object Orca passes, over a mock host.
 import { assert, hostError, mockHost, mountWorker, test } from 'orca/testing'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import * as main from './worker'
 
 // The status-bar poll would otherwise race these fetch stubs with an initial tick.
 main.setPollingEnabled(false)
+
+test('resolves the Windows CLI independently of the desktop executable', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tapd-orca-cli-'))
+  try {
+    const desktop = join(dir, 'custom install', 'Orca.exe')
+    const bundled = join(dirname(desktop), 'resources', 'bin', 'orca.exe')
+    const installed = join(dir, 'Programs', 'orca', 'resources', 'bin', 'orca.exe')
+    for (const path of [bundled, installed]) {
+      await mkdir(dirname(path), { recursive: true })
+      await writeFile(path, '')
+    }
+    assert.equal(main.resolveOrcaCli('win32', desktop, {}), bundled)
+    assert.equal(main.resolveOrcaCli('win32', join(dir, 'node.exe'), { LOCALAPPDATA: dir }), installed)
+    assert.equal(main.resolveOrcaCli('win32', desktop, { ORCA_CLI_COMMAND: 'custom-cli' }), 'custom-cli')
+    assert.equal(main.resolveOrcaCli('win32', join(dir, 'node.exe'), {}), 'orca')
+    assert.equal(main.resolveOrcaCli('linux', desktop, {}), 'orca')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
 
 const STATUS_BUG = {
   status: 1,
